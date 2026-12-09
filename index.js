@@ -44,6 +44,25 @@ function alertar(titulo, detalle) {
   }).catch(() => {});
 }
 
+// Aviso que no es un problema (el resumen de los lunes, "ya volvió a responder"): sin la
+// sirena ni el formato de código de las alertas.
+function informar(titulo, texto) {
+  console.log(`[INFO] ${titulo}:`, texto);
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const chatId = process.env.TELEGRAM_CHAT_ID;
+  if (!token || !chatId) return;
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chat_id: chatId,
+      text: `📊 <b>${esc(titulo)} — ${esc(etiquetaAgente())} (WhatsApp)</b>\n${esc(String(texto).substring(0, 1500))}`,
+      parse_mode: 'HTML'
+    })
+  }).catch(() => {});
+}
+
 process.on('uncaughtException', (err) => {
   console.error('[FATAL] ERROR NO CAPTURADO:', err);
   alertarTelegramCrash('ERROR CRÍTICO NO CAPTURADO', err);
@@ -3125,6 +3144,17 @@ async function comprobarModelo() {
 // hosting lo veía sano y nunca reiniciaba el servicio. Ahora comprueba de verdad las
 // dependencias y responde 503 si alguna imprescindible falla, que es la señal que Render
 // necesita para reiniciar.
+// Señal de vida para el otro agente y para un monitor externo (UptimeRobot o similar).
+// A diferencia de /health, es barata: no llama al modelo ni devuelve conteos del negocio.
+// 503 si la base no responde o el inventario no cargó.
+app.get('/salud', async (req, res) => {
+  let bd = true;
+  try { await db.pool.query('SELECT 1'); } catch { bd = false; }
+  const conInventario = Object.values(inventario).some(c => c.productos?.length);
+  const ok = bd && conInventario;
+  res.status(ok ? 200 : 503).json({ ok, canal: 'whatsapp', bd, inventario: conInventario });
+});
+
 app.get('/health', async (req, res) => {
   const comprobaciones = {};
   let usuarios = 0, pedidos = 0, citas = 0;
@@ -3276,11 +3306,16 @@ async function startServer() {
   // otras alertas solo cubren que el proceso se caiga; esto cubre que siga en pie sin
   // servir para nada.
   vigilancia.iniciarVigilancia({
-    contarConversaciones:          horas => db.contarConversacionesRecientes(horas),
+    ultimaActividad:               () => db.ultimaActividadClientes(),
+    resumenSemana:                 () => db.resumenSemana(),
     contarInventario:              () => Object.values(inventario).reduce((n, c) => n + (c.productos?.length ?? 0), 0),
     contarNotificacionesAtascadas: () => db.contarNotificacionesAtascadas(),
     estadoHorario:                 () => estadoHorario(),
     alertar,
+    informar,
+    canal:                         'WhatsApp',
+    // El /salud del agente de Instagram: si se cae, este avisa (y él vigila a este).
+    otro: process.env.VIGILAR_URL ? { nombre: 'El agente de Instagram', url: process.env.VIGILAR_URL } : null,
   }, 30);
 
   // Seguimientos: recordatorios de cita y carrito abandonado. Solo se envían dentro de la

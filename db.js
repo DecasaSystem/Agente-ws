@@ -1203,6 +1203,31 @@ async function contarConversacionesRecientes(horas = 2) {
   return rows[0]?.n ?? 0;
 }
 
+// Último mensaje de un CLIENTE (no de Elena). La vigilancia avisa si pasan varios días
+// hábiles sin ninguno: del 3 de noviembre al 9 de diciembre de 2026 no llegó nada y nadie
+// se enteró.
+async function ultimaActividadClientes() {
+  const [rows] = await pool.query("SELECT MAX(created_at) AS t FROM conversaciones WHERE role = 'user'");
+  return rows[0]?.t ?? null;
+}
+
+// Líneas del resumen de los lunes (últimos 7 días). Las tarjetas de Redes de WhatsApp son
+// las que no empiezan por ig_ (el teléfono de Instagram es ig_<psid>).
+async function resumenSemana() {
+  const [[c]] = await pool.query(
+    "SELECT COUNT(DISTINCT usuario_id) AS clientes, COUNT(*) AS mensajes FROM conversaciones WHERE role = 'user' AND created_at > NOW() - INTERVAL 7 DAY");
+  const [[t]] = await pool.query(
+    "SELECT COUNT(*) AS n, SUM(estado = 'pendiente') AS sin_tomar FROM conversaciones_wa WHERE telefono NOT LIKE 'ig\\_%' AND created_at > NOW() - INTERVAL 7 DAY");
+  const [[p]] = await pool.query("SELECT COUNT(*) AS n FROM pedidos WHERE created_at > NOW() - INTERVAL 7 DAY");
+  const [[k]] = await pool.query("SELECT COUNT(*) AS n FROM citas_agentes WHERE created_at > NOW() - INTERVAL 7 DAY");
+  const n = v => Number(v ?? 0);
+  return [
+    `Clientes que escribieron: ${n(c.clientes)} (${n(c.mensajes)} mensajes)`,
+    `Tarjetas enviadas a Redes: ${n(t.n)}${n(t.sin_tomar) ? ` (${n(t.sin_tomar)} siguen sin tomar)` : ''}`,
+    `Pedidos armados con Elena: ${n(p.n)} · Citas: ${n(k.n)}`,
+  ];
+}
+
 // Notificaciones al sistema de ventas que llevan varios intentos sin lograr entregarse:
 // son pedidos, citas y solicitudes de asesor que el equipo no está viendo.
 async function contarNotificacionesAtascadas(minIntentos = 3) {
@@ -1380,6 +1405,8 @@ module.exports = {
   marcarSeguimiento,
   posponerSeguimiento,
   cancelarSeguimientos,
+  ultimaActividadClientes,
+  resumenSemana,
   contarConversacionesRecientes,
   contarNotificacionesAtascadas,
   limpiarSidsAntiguos,
