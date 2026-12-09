@@ -97,6 +97,7 @@ const promociones = require('./promociones');
 const horario = require('./horario');
 const { construirSystemPrompt } = require('./prompt');
 const vigilancia = require('./vigilancia');
+const sedesHorario = require('./sedes-horario');
 const seguimientos = require('./seguimientos');
 const memoria = require('./memoria');
 const contacto = require('./contacto');
@@ -2057,7 +2058,7 @@ async function ejecutarHerramienta(nombre, args, from, historial) {
       // Antes bastaba con que apareciera la palabra "martes" en el texto, y el asesor
       // recibía citas como "martes 3 de junio de 2026" (que es miércoles) sin saber a
       // cuál de los dos días atenerse.
-      const val = fechas.validarFechaHoraCita(dia, hora, { horario: negocio.horarioCitas, cerradoEnFestivos: negocio.cerradoEnFestivos });
+      const val = fechas.validarFechaHoraCita(dia, hora, { horario: negocio.horarioCitasDe(ubicacion), cerradoEnFestivos: negocio.cerradoEnFestivos, diaEspecial: f => negocio.diaEspecial(f, ubicacion) });
       if (!val.ok) return { exito: false, error: val.error };
 
       const horaFormateada = val.hora;
@@ -2464,7 +2465,7 @@ async function runAgentLoop(from, mensajeUsuario, opciones = {}) {
     // cada turno con foto: el caché no llegaba a usarse nunca.
     { role: 'system', content: buildSystemPrompt() },
     ...(instruccionesExtra ? [{ role: 'system', content: instruccionesExtra }] : []),
-    { role: 'system', content: fechas.bloqueFechaParaPrompt(new Date(), { cerradoEnFestivos: negocio.cerradoEnFestivos }) },
+    { role: 'system', content: fechas.bloqueFechaParaPrompt(new Date(), { cerradoEnFestivos: negocio.cerradoEnFestivos, diaEspecial: f => negocio.diaEspecial(f) }) },
     ...(notaReactivacion ? [{ role: 'system', content: notaReactivacion }] : []),
     ...(notaRegreso ? [{ role: 'system', content: notaRegreso }] : []),
     ...(contextoPerfil ? [{ role: 'system', content: contextoPerfil }] : []),
@@ -3300,6 +3301,10 @@ async function startServer() {
   setInterval(() => {
     procesarColaNotificaciones().catch(e => console.error('[REDES] worker cola:', e.message));
   }, 60 * 1000);
+
+  // Sedes, horario y días especiales: los manda el sistema de ventas (Gestión → Tiendas,
+  // Ajustes y Días especiales). Se leen ahora y cada 30 min; sin ellos, negocio.json.
+  sedesHorario.iniciar({ pool: db.pool, negocio, avisar: alertar });
 
   // Vigilancia del negocio: avisa si el agente deja de vender EN SILENCIO (inventario
   // vacío, ninguna conversación en horario, notificaciones que no llegan al panel). Las
