@@ -444,24 +444,30 @@ const app = express();
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
+// ¿Esta petición dice venir de Twilio? El POST a /webhook SIEMPRE (venga o no con `From`)
+// y cualquier otra que traiga campos de Twilio. Antes solo se exigía la firma si el body
+// traía `From`: un POST a /webhook con solo `Body` pasaba sin firma, se procesaba como un
+// cliente "unknown" y gastaba OpenAI (revisión del 2026-12-10).
+function diceVenirDeTwilio(req) {
+  if (req.method === 'POST' && req.path === '/webhook') return true;
+  const b = req.body ?? {};
+  return Boolean(b.From || b.Body || b.MessageSid || b.SmsSid || b.MediaUrl0);
+}
+
 function validateTwilioRequest(req, res, next) {
+  if (!diceVenirDeTwilio(req)) return next();
   // Sin el secreto no se puede saber si el mensaje viene de Twilio: se rechaza (ver
   // seguridad.js). Antes se dejaba pasar todo "para desarrollo".
   if (!process.env.TWILIO_AUTH_TOKEN) {
     if (seguridad.puedeAceptarSinFirma()) return next();
-    if (req.body?.From) {
-      console.error('[seguridad] ❌ Webhook rechazado: falta TWILIO_AUTH_TOKEN, no se puede verificar la firma.');
-      return res.status(503).send('Service Unavailable');
-    }
-    return next();
+    console.error('[seguridad] ❌ Webhook rechazado: falta TWILIO_AUTH_TOKEN, no se puede verificar la firma.');
+    return res.status(503).send('Service Unavailable');
   }
   const twilioSignature = req.headers['x-twilio-signature'];
   if (!twilioSignature) {
-    if (req.body?.From) {
-      console.warn('[seguridad] Webhook rechazado: llegó sin firma de Twilio (no viene de Twilio).');
-      return res.status(403).send('Forbidden');
-    }
-    return next();
+    if (seguridad.puedeAceptarSinFirma()) return next();
+    console.warn('[seguridad] Webhook rechazado: llegó sin firma de Twilio (no viene de Twilio).');
+    return res.status(403).send('Forbidden');
   }
   const host = req.headers['x-forwarded-host'] || req.get('host');
   const proto = req.headers['x-forwarded-proto'] || 'https';

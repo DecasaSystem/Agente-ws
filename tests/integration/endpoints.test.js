@@ -122,3 +122,26 @@ describe('Endpoints de administración', () => {
     expect(res.body.comprobaciones.inventario.ok).toBe(false);
   });
 });
+
+// Revisión del 2026-12-10: un POST a /webhook con solo `Body` (sin `From`) pasaba sin firma
+// y se procesaba como un cliente "unknown". Ahora /webhook exige la firma de Twilio siempre.
+describe('POST /webhook exige la firma de Twilio', () => {
+  const entorno = { ...process.env };
+  beforeEach(() => { process.env.NODE_ENV = 'production'; process.env.TWILIO_AUTH_TOKEN = 'secreto'; delete process.env.PERMITIR_WEBHOOK_SIN_FIRMA; });
+  afterEach(() => { process.env = { ...entorno }; });
+
+  test('sin firma y sin From → 403', async () => {
+    await request(app).post('/webhook').type('form').send({ Body: 'hola' }).expect(403);
+  });
+  test('sin firma y con From → 403', async () => {
+    await request(app).post('/webhook').type('form').send({ Body: 'hola', From: 'whatsapp:+573001112233' }).expect(403);
+  });
+  test('sin TWILIO_AUTH_TOKEN en el servidor → 503, aunque no traiga From', async () => {
+    delete process.env.TWILIO_AUTH_TOKEN;
+    await request(app).post('/webhook').type('form').send({ Body: 'hola' }).expect(503);
+  });
+  test('/salud sigue sin pedir firma', async () => {
+    const r = await request(app).get('/salud');
+    expect(r.status).not.toBe(403);
+  });
+});
