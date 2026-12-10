@@ -66,6 +66,29 @@ describe('resolverCatalogo: catálogo de Gestión → página del inventario →
     expect(resolverCatalogo('relojes', fuentes, opciones).url).toBe('https://app.decasa/catalogo/reloj');
   });
 
+  // 2026-12-10: los nombres de Gestión juntan varias cosas. Pedir una de ellas manda ese
+  // catálogo; lo que no tiene nada que ver con ningún nombre va a la sección del inventario.
+  test('una parte del nombre de Gestión encuentra el catálogo; lo que no está, va al inventario', () => {
+    const conNombresLargos = {
+      ...fuentes,
+      visuales: [
+        ...fuentes.visuales,
+        { nombre: 'Cajoneros y bifes', slug: 'cajoneros-y-bifes' },
+        { nombre: 'Cunas, camas y camarotes para niños', slug: 'cunas-camas-y-camarotes' },
+        { nombre: 'Camarotes', slug: 'camarotes' },
+      ],
+    };
+    const url = (p) => resolverCatalogo(p, conNombresLargos, opciones)?.url;
+    expect(url('cajoneros')).toBe('https://app.decasa/c/cajoneros-y-bifes');
+    expect(url('bifes')).toBe('https://app.decasa/c/cajoneros-y-bifes');
+    expect(url('cunas')).toBe('https://app.decasa/c/cunas-camas-y-camarotes');
+    // La coincidencia completa va primero: "camas" y "camarotes" no se van al de niños.
+    expect(url('camas')).toBe('https://app.decasa/c/camas');
+    expect(url('camarotes')).toBe('https://app.decasa/c/camarotes');
+    // Nada en Gestión se llama reloj: la sección del inventario.
+    expect(resolverCatalogo('relojes', conNombresLargos, opciones)).toMatchObject({ fuente: 'inventario', url: 'https://app.decasa/catalogo/reloj' });
+  });
+
   test('el catálogo de Gestión le gana al enlace viejo de Herramientas', () => {
     // Hay PDF de camas en Herramientas y catálogo visual de camas: manda el visual.
     expect(resolverCatalogo('camas', fuentes, opciones)).toMatchObject({ fuente: 'visual', url: 'https://app.decasa/c/camas' });
