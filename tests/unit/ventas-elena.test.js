@@ -129,7 +129,9 @@ describe('prompt de ventas', () => {
       expect(p).toContain('MUESTRA EL CATÁLOGO Y ENTIENDE QUÉ BUSCA');
       expect(p).not.toMatch(/antoj/i);
       expect(p).toMatch(/"quiero ver camas".*tu PRIMER paso es LLAMAR la herramienta enviar_catalogo/s);
-      expect(p).toMatch(/arranca la conversación con UNA pregunta clave/);
+      expect(p).toMatch(/arranca la conversación con una o dos preguntas para entender qué busca/);
+      // Dueño, 2026-12-10: no es obligatorio hablar poco; importa que quede claro qué busca y antojarlo.
+      expect(p).toMatch(/que quede claro qué está buscando y que le den ganas de tenerlo/);
     }
   });
 
