@@ -147,6 +147,31 @@ describe('Informe', () => {
   });
 });
 
+describe('Lo que delata a un bot (informe 2026-12-11)', () => {
+  const turnos = (...respuestas) => respuestas.map(r => ({ cliente: 'x', herramientas: [], respuesta: r }));
+
+  test('sin_markdown detecta ** y [texto](enlace)', () => {
+    const caso = { esperado: { sin_markdown: true } };
+    expect(runner.evaluarResultado(caso, turnos('Aquí tienes la foto del **Sofa Torello**'))[0]).toContain('markdown');
+    expect(runner.evaluarResultado(caso, turnos('Mira: [Catálogo](https://x.co/c)'))[0]).toContain('markdown');
+    expect(runner.evaluarResultado(caso, turnos('Aquí tienes el *Sofa Torello* 👉 https://x.co/c'))).toEqual([]);
+  });
+
+  test('max_preguntas_por_turno cuenta las preguntas de cada mensaje', () => {
+    const caso = { esperado: { max_preguntas_por_turno: 2 } };
+    const tres = '¿La buscas doble o queen? Por cierto, ¿con quién tengo el gusto? ¿Y te puedo contactar a este número?';
+    expect(runner.evaluarResultado(caso, turnos(tres))[0]).toContain('3 preguntas');
+    expect(runner.evaluarResultado(caso, turnos('¿Doble o queen? ¿Cabecero tapizado o en madera?'))).toEqual([]);
+  });
+
+  test('cierres_distintos marca el mismo cierre en dos turnos seguidos', () => {
+    const caso = { esperado: { cierres_distintos: true } };
+    const cierre = '¿Te gustaría que te la compare con otra opción o prefieres que un asesor te contacte?';
+    expect(runner.evaluarResultado(caso, turnos(`Cuesta $1. ${cierre}`, `Te envío la foto 👇 ${cierre}`))[0]).toContain('misma pregunta');
+    expect(runner.evaluarResultado(caso, turnos(`Cuesta $1. ${cierre}`, 'Te envío la foto 👇 ¿Cuál medida te sirve?'))).toEqual([]);
+  });
+});
+
 describe('El corpus de casos', () => {
   const { casos } = require('../../evaluacion/casos.json');
 

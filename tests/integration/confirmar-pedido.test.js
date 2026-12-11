@@ -66,3 +66,25 @@ test('pasado el tope de pedidos del día no se crea otra tarjeta', async () => {
   // Ninguna llamada al sistema de ventas (la alerta va por Telegram, no por esta vía).
   expect(mockFetch.mock.calls.filter(c => String(c[0]).includes('/api/redes/webhook'))).toHaveLength(0);
 });
+
+// Informe 2026-12-11: un pedido de domingo decía "te contactará pronto". Ahora dice cuándo.
+describe('cuándo lo contacta el asesor', () => {
+  const noFalsear = ['setTimeout', 'clearTimeout', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'nextTick', 'queueMicrotask'];
+  afterEach(() => jest.useRealTimers());
+
+  test('un domingo en la noche: el mensaje dice cuándo vuelve el equipo, no "pronto"', async () => {
+    jest.useFakeTimers({ doNotFake: noFalsear, now: new Date('2026-12-13T20:00:00-05:00') });
+    const r = await ejecutarHerramienta('confirmar_pedido', { nombre: 'Laura Gómez', telefono_contacto: 'este_mismo' }, 'whatsapp:+573001112233', []);
+    await esperar();
+    expect(r.exito).toBe(true);
+    expect(r.mensaje_confirmacion).toMatch(/te contactará [^.]*lunes[^.]*8am para coordinar/);
+    expect(r.mensaje_confirmacion).not.toMatch(/te contactará pronto/);
+  });
+
+  test('en horario: "pronto"', async () => {
+    jest.useFakeTimers({ doNotFake: noFalsear, now: new Date('2026-12-14T10:00:00-05:00') });
+    const r = await ejecutarHerramienta('confirmar_pedido', { nombre: 'Laura Gómez', telefono_contacto: 'este_mismo' }, 'whatsapp:+573001112233', []);
+    await esperar();
+    expect(r.mensaje_confirmacion).toMatch(/te contactará pronto para coordinar/);
+  });
+});

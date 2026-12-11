@@ -102,7 +102,7 @@ const seguimientos = require('./seguimientos');
 const memoria = require('./memoria');
 const contacto = require('./contacto');
 const contactoProgramado = require('./contacto-programado');
-const { revisarRespuesta, sinCamposInternos, quitarEnlacesDeImagenes } = require('./verificacion');
+const { revisarRespuesta, sinCamposInternos, quitarEnlacesDeImagenes, formatoParaCanal } = require('./verificacion');
 const log = require('./log');
 const { conReintentos } = reintentos;
 
@@ -1511,6 +1511,12 @@ function estadoHorario(margenCierreMin = 0, ahora = new Date()) {
   return horario.estadoHorario(negocio, margenCierreMin, ahora);
 }
 
+// "pronto" en horario; fuera de él, cuándo vuelve el equipo ("mañana a partir de las 8am").
+function cuandoLoContactan() {
+  const h = estadoHorario();
+  return h.abierto || !h.proximaApertura ? 'pronto' : h.proximaApertura;
+}
+
 function avisoFueraHorario() {
   return estadoHorario().abierto
     ? null
@@ -1962,14 +1968,18 @@ async function ejecutarHerramienta(nombre, args, from, historial) {
       });
       // Mensaje de confirmación con resumen exacto — el campo 'mensaje_enviado' le indica a la IA que no lo repita
       const avisoHorarioPedido = avisoFueraHorario();
+      // Fuera de horario, la confirmación dice CUÁNDO lo contactan ("el lunes a partir de las
+      // 8am"), no "pronto": un pedido de sábado en la noche no debe esperar sin saber hasta
+      // cuándo (informe 2026-12-11).
+      const cuandoPedido = cuandoLoContactan();
       return {
         exito: true,
         resumen: resumenItems.join('\n'),
         total: formatearMoneda(total),
         ...(totalEfectivo && { total_con_descuento_efectivo: formatearMoneda(totalEfectivo) }),
-        mensaje_confirmacion: `¡Pedido confirmado! 🎉\n\n${resumenItems.join('\n')}\n\n*Total: ${formatearMoneda(total)}*${totalEfectivo ? `\n*Pagando en efectivo o transferencia (${negocio.porcentajeDescuentoEfectivo}% de descuento): ${formatearMoneda(totalEfectivo)}*${sinDescuentoPedido ? `\n_Sin descuento (se fabrica sobre pedido): ${sinDescuentoPedido}_` : ''}` : ''}\n\nUn asesor de ${negocio.nombreEmpresa} te contactará pronto para coordinar el pago y la entrega. ¡Gracias por elegir ${negocio.nombreEmpresa}! 😊`,
+        mensaje_confirmacion: `¡Pedido confirmado! 🎉\n\n${resumenItems.join('\n')}\n\n*Total: ${formatearMoneda(total)}*${totalEfectivo ? `\n*Pagando en efectivo o transferencia (${negocio.porcentajeDescuentoEfectivo}% de descuento): ${formatearMoneda(totalEfectivo)}*${sinDescuentoPedido ? `\n_Sin descuento (se fabrica sobre pedido): ${sinDescuentoPedido}_` : ''}` : ''}\n\nUn asesor de ${negocio.nombreEmpresa} te contactará ${cuandoPedido} para coordinar el pago y la entrega. ¡Gracias por elegir ${negocio.nombreEmpresa}! 😊`,
         aviso_horario: avisoHorarioPedido,
-        instruccion_ia: `Comparte el mensaje_confirmacion tal cual al cliente, sin cambiar nada. Luego solo añade una frase corta de despedida.${avisoHorarioPedido ? ' Y como es fuera de horario, avísale que un asesor lo contactará en el próximo horario hábil para que no espere.' : ''}`
+        instruccion_ia: `Comparte el mensaje_confirmacion tal cual al cliente, sin cambiar nada. Luego solo añade una frase corta de despedida.${avisoHorarioPedido ? ' El mensaje ya dice cuándo lo contacta el asesor (es fuera de horario): no lo repitas.' : ''}`
       };
     }
 
@@ -2589,7 +2599,7 @@ async function runAgentLoop(from, mensajeUsuario, opciones = {}) {
     } else {
       if (await asesorTomoElChat(ronda + 1)) return DESCARTADA;
       // Las fotos van como imagen aparte: un enlace a una imagen en el texto sobra (verificacion.js).
-      const texto = quitarEnlacesDeImagenes(choice.message.content || 'Disculpa, no pude generar una respuesta. Por favor intenta de nuevo. 😊');
+      const texto = formatoParaCanal(quitarEnlacesDeImagenes(choice.message.content || 'Disculpa, no pude generar una respuesta. Por favor intenta de nuevo. 😊'), 'whatsapp');
       // Que no diga que hizo algo que no hizo, ni mande un enlace inventado: si pasa, la
       // respuesta no sale y el modelo la corrige (una vez, y solo si quedan rondas).
       const correccion = !yaCorregida && ronda < maxRondas - 1
@@ -2719,7 +2729,8 @@ async function analizarImagenCliente({ from, toNumber, mediaUrl, mediaType, text
 // ─── SALUDO INICIAL ───────────────────────────────────────────────────────────
 
 // El texto del saludo vive en negocio.json (saludos.whatsapp).
-const SALUDO_INICIAL = negocio.saludo('whatsapp');
+// Se arma en cada saludo: el horario y las sedes los cambia el sistema de ventas (sedes-horario.js).
+const saludoInicial = () => negocio.saludo('whatsapp');
 
 // ─── WEBHOOK PRINCIPAL ────────────────────────────────────────────────────────
 
@@ -3022,6 +3033,7 @@ async function _procesarMensaje({ from, toNumber, incomingMsg, mediaUrl, mediaTy
     );
 
     if (esSoloSaludo && historialPrevio.length === 0) {
+      const SALUDO_INICIAL = saludoInicial();
       const saludado = await enviarTexto(from, toNumber, SALUDO_INICIAL);
       db.addMensaje(from, 'user', incomingMsg).catch(() => {});
       // Si el saludo no salió, no queda en el historial: así el próximo mensaje del

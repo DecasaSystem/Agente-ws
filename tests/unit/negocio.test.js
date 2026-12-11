@@ -198,3 +198,27 @@ describe('El prompt generado conserva las reglas críticas', () => {
     expect(ws).not.toContain('No le des números de WhatsApp');
   });
 });
+
+// Informe 2026-12-11: el saludo de WhatsApp traía el horario y "más de 200 productos"
+// escritos a mano. Ahora el horario y las ciudades salen de lo que manda el sistema de ventas.
+describe('saludo de WhatsApp', () => {
+  const negocio = require('../../negocio');
+
+  test('trae el horario y las ciudades vigentes, sin conteos ni marcadores sin llenar', () => {
+    const s = negocio.saludo('whatsapp');
+    expect(s).toContain(negocio.horarioPublico);
+    expect(s).toMatch(/Tiendas en Armenia y Pereira/);
+    expect(s).not.toMatch(/\{|\}|200 productos/);
+    expect((s.match(/\?/g) ?? []).length).toBe(1);
+  });
+
+  test('si el sistema de ventas cambia el horario, el próximo saludo ya lo dice', () => {
+    const antes = negocio.horarioPublico;
+    try {
+      negocio.horarioPublico = '🕐 Lunes a sábado 9am-6pm';
+      expect(negocio.saludo('whatsapp')).toContain('Lunes a sábado 9am-6pm');
+    } finally {
+      negocio.horarioPublico = antes;
+    }
+  });
+});

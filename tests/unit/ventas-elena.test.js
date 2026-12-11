@@ -165,6 +165,37 @@ describe('prompt de ventas', () => {
     }
   });
 
+  // Informe 2026-12-11: el prompt obligaba a "¡Seguramente sí!" y a callar cuántas hay,
+  // aunque la herramienta trae la existencia real (decisión del dueño del 2026-12-11).
+  test('la existencia se dice con el dato de la herramienta, nunca "seguramente"', () => {
+    for (const p of [ws, ig]) {
+      expect(p).not.toMatch(/Seguramente sí/);
+      expect(p).not.toMatch(/ni cuántas unidades/);
+      expect(p).toMatch(/búscalo con buscar_productos y responde con LO QUE DIGA LA HERRAMIENTA/);
+      expect(p).toMatch(/tenemos N en existencia para entrega inmediata/);
+      expect(p).toMatch(/ese te lo fabricamos/);
+    }
+  });
+
+  // Informe 2026-12-11: cuatro reglas "obligatorias" sumaban 3 o 4 llamados por mensaje y el
+  // mismo cierre se repetía. El asesor se ofrece cuando sirve, no en cada mensaje.
+  test('una pregunta de cierre que no se repite y el asesor cuando sirve', () => {
+    for (const p of [ws, ig]) {
+      expect(p).not.toMatch(/OBLIGATORIO: cada vez que le muestres un producto o un precio/);
+      expect(p).toMatch(/Nunca cierres con la misma pregunta de tu mensaje anterior/);
+      expect(p).toMatch(/No lo repitas en cada mensaje/);
+      expect(p).toMatch(/El mensaje en que los pides no lleva otra pregunta/);
+      expect(p).toMatch(/DATO CONCRETO .* llama buscar_productos con ese dato/s);
+    }
+  });
+
+  test('el ejemplo de estilo no trae un producto real con precio', () => {
+    for (const p of [ws, ig]) {
+      expect(p).not.toMatch(/Sofacama Roma/i);
+      expect(p).toMatch(/lo que va entre \[corchetes\] lo sacas de la herramienta/);
+    }
+  });
+
   test('pide nombre y celular antes de transferir, con la herramienta de cada canal', () => {
     expect(ws).toMatch(/Antes de llamar transferir_asesor .*NOMBRE.*CELULAR/s);
     expect(ig).toMatch(/Antes de llamar solicitar_asesor .*NOMBRE.*CELULAR/s);
